@@ -12,6 +12,9 @@ export const TransportSchema = z.object({
   provider: z.string().optional(),
   departIso: z.string().optional(),
   arriveIso: z.string().optional(),
+  originIata: z.string().length(3).optional(),
+  destinationIata: z.string().length(3).optional(),
+  pricingSource: z.enum(["mock", "amadeus"]).optional().default("mock"),
   price: PriceSchema,
 });
 

@@ -33,6 +33,7 @@ export function ItineraryDayCard({ day }: { day: Day }) {
               title={`${cap(t.kind)} · ${t.from} → ${t.to}`}
               subtitle={[t.provider, t.departIso].filter(Boolean).join(" · ") || undefined}
               priceUsd={t.price.amountUsd}
+              badge={t.pricingSource === "amadeus" ? "Live" : undefined}
             />
           ))}
         </Section>

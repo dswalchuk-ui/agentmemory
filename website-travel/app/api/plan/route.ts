@@ -2,9 +2,11 @@ import { NextRequest } from "next/server";
 import { getClient, MODELS } from "@/lib/anthropic";
 import { ITINERARY_TOOL } from "@/lib/itinerary-tool";
 import { SYSTEM_PROMPT } from "@/lib/system-prompt";
-import { ItinerarySchema, PlanRequestSchema } from "@/lib/schemas";
+import { ItinerarySchema, PlanRequestSchema, type Itinerary } from "@/lib/schemas";
 import { saveItinerary } from "@/lib/store";
 import { shortId } from "@/lib/id";
+import { priceFlight } from "@/lib/amadeus";
+import { env } from "@/lib/env";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,23 +61,19 @@ export async function POST(req: NextRequest): Promise<Response> {
         const id = shortId();
         const withId = { ...raw, id, currency: "USD" } as Record<string, unknown>;
 
-        const validated = ItinerarySchema.safeParse(withId);
-        if (!validated.success) {
-          const fixed = coerceTotals(withId);
-          const retry = ItinerarySchema.safeParse(fixed);
-          if (!retry.success) {
-            throw new Error(
-              `Itinerary failed schema validation: ${retry.error.issues
-                .map((i) => `${i.path.join(".")}: ${i.message}`)
-                .join("; ")}`,
-            );
+        let itinerary = parseOrCoerce(withId);
+
+        if (env.amadeusEnabled) {
+          sse("status", { message: "Pricing flights with real airlines…" });
+          const result = await enrichFlights(itinerary);
+          if (result.changedCount > 0) {
+            itinerary = recomputeTotals(result.itinerary);
+            sse("pricing", { changed: result.changedCount, source: "amadeus" });
           }
-          saveItinerary(retry.data);
-          sse("done", { id: retry.data.id });
-        } else {
-          saveItinerary(validated.data);
-          sse("done", { id: validated.data.id });
         }
+
+        saveItinerary(itinerary);
+        sse("done", { id: itinerary.id });
         controller.close();
       } catch (err) {
         const message = err instanceof Error ? err.message : "Unknown error";
@@ -100,6 +98,72 @@ function jsonError(status: number, message: string): Response {
     status,
     headers: { "content-type": "application/json" },
   });
+}
+
+function parseOrCoerce(withId: Record<string, unknown>): Itinerary {
+  const direct = ItinerarySchema.safeParse(withId);
+  if (direct.success) return direct.data;
+  const retry = ItinerarySchema.safeParse(coerceTotals(withId));
+  if (!retry.success) {
+    throw new Error(
+      `Itinerary failed schema validation: ${retry.error.issues
+        .map((i) => `${i.path.join(".")}: ${i.message}`)
+        .join("; ")}`,
+    );
+  }
+  return retry.data;
+}
+
+async function enrichFlights(it: Itinerary): Promise<{ itinerary: Itinerary; changedCount: number }> {
+  const tasks: Promise<boolean>[] = [];
+  const next: Itinerary = {
+    ...it,
+    days: it.days.map((d) => ({ ...d, transport: d.transport.map((t) => ({ ...t })) })),
+  };
+
+  for (const day of next.days) {
+    for (const t of day.transport) {
+      if (t.kind !== "flight" || !t.originIata || !t.destinationIata || !t.departIso) continue;
+      tasks.push(
+        priceFlight({
+          origin: t.originIata,
+          destination: t.destinationIata,
+          departureDate: t.departIso,
+          adults: next.travelers,
+        }).then((result) => {
+          if (!result) return false;
+          t.price = { amountUsd: result.priceUsd, note: "Live price via Amadeus" };
+          t.pricingSource = "amadeus";
+          if (result.provider) t.provider = result.provider;
+          return true;
+        }),
+      );
+    }
+  }
+
+  const results = await Promise.all(tasks);
+  const changedCount = results.filter(Boolean).length;
+  return { itinerary: next, changedCount };
+}
+
+function recomputeTotals(it: Itinerary): Itinerary {
+  let lodging = 0;
+  let activities = 0;
+  let transport = 0;
+  for (const d of it.days) {
+    for (const a of d.activities) activities += a.price.amountUsd;
+    for (const t of d.transport) transport += t.price.amountUsd;
+    if (d.lodging) lodging += d.lodging.price.amountUsd;
+  }
+  return {
+    ...it,
+    totals: {
+      lodging: round(lodging),
+      activities: round(activities),
+      transport: round(transport),
+      grand: round(lodging + activities + transport),
+    },
+  };
 }
 
 function coerceTotals(raw: Record<string, unknown>): Record<string, unknown> {

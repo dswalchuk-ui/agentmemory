@@ -13,6 +13,7 @@ export function ChatInput({ examples }: ChatInputProps) {
   const [prompt, setPrompt] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [partial, setPartial] = useState("");
+  const [status, setStatus] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
 
   async function submit() {
@@ -23,6 +24,7 @@ export function ChatInput({ examples }: ChatInputProps) {
     setError(null);
     setStreaming(true);
     setPartial("");
+    setStatus(undefined);
 
     try {
       const res = await fetch("/api/plan", {
@@ -66,6 +68,12 @@ export function ChatInput({ examples }: ChatInputProps) {
               assembled += d.partial;
               setPartial(extractRecentField(assembled));
             }
+          } else if (ev === "status") {
+            const d = data as { message?: string };
+            if (d.message) setStatus(d.message);
+          } else if (ev === "pricing") {
+            const d = data as { changed?: number };
+            if (d.changed) setStatus(`Priced ${d.changed} flight${d.changed > 1 ? "s" : ""} with live airline data…`);
           } else if (ev === "done") {
             const d = data as { id?: string };
             if (d.id) {
@@ -87,7 +95,7 @@ export function ChatInput({ examples }: ChatInputProps) {
   }
 
   if (streaming) {
-    return <StreamingPlaceholder partial={partial} />;
+    return <StreamingPlaceholder partial={partial} status={status} />;
   }
 
   return (

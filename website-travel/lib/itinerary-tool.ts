@@ -10,8 +10,10 @@ const transportProps = {
   from: { type: "string" },
   to: { type: "string" },
   provider: { type: "string" },
-  departIso: { type: "string" },
+  departIso: { type: "string", description: "ISO-8601 date-time (or just date) of departure. Required if this is a flight, so we can price it." },
   arriveIso: { type: "string" },
+  originIata: { type: "string", minLength: 3, maxLength: 3, description: "3-letter IATA airport code for the origin (e.g. 'JFK'). Required if kind is 'flight'." },
+  destinationIata: { type: "string", minLength: 3, maxLength: 3, description: "3-letter IATA airport code for the destination (e.g. 'HND'). Required if kind is 'flight'." },
   price: { type: "object", properties: priceProps, required: ["amountUsd"] },
 } as const;
 

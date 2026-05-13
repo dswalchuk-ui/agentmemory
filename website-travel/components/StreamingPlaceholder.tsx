@@ -1,14 +1,15 @@
 interface Props {
   partial: string;
+  status?: string;
 }
 
-export function StreamingPlaceholder({ partial }: Props) {
+export function StreamingPlaceholder({ partial, status }: Props) {
   return (
     <div>
       <div className="text-center mb-6">
         <div className="inline-flex items-center gap-2 text-[var(--accent-2)] text-sm">
           <span className="inline-block w-2 h-2 rounded-full bg-[var(--accent-2)] animate-pulse" />
-          Planning your trip…
+          {status ?? "Planning your trip…"}
         </div>
         {partial && (
           <div className="mt-2 text-[var(--fg)] font-medium text-lg">{partial}</div>
